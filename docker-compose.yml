@@ -1,0 +1,170 @@
+version: "3.9"
+
+# Database Replication Simulation
+# Topologi yang berjalan bersamaan:
+#
+#   ┌─────────────────────────────────────────────────────────────────┐
+#   │  1. MASTER-SLAVE ASYNC  (port 6001-6003)                        │
+#   │     ms-async-master → ms-async-slave1, ms-async-slave2          │
+#   │     Write langsung OK, replikasi di background (ada lag)         │
+#   │                                                                   │
+#   │  2. MASTER-SLAVE SYNC   (port 6011-6013)                        │
+#   │     ms-sync-master → ms-sync-slave1, ms-sync-slave2             │
+#   │     Write menunggu ACK semua slave, gagal jika ada slave down    │
+#   │                                                                   │
+#   │  3. MASTER-MASTER ASYNC (port 6021-6022)                        │
+#   │     mm-async-m1 ⟺ mm-async-m2 (circular, fire-and-forget)       │
+#   │     Kedua master bisa di-write, bisa terjadi konflik             │
+#   │                                                                   │
+#   │  4. MASTER-MASTER SYNC  (port 6031-6032)                        │
+#   │     mm-sync-m1 ⟺ mm-sync-m2 (circular, wait ACK)               │
+#   │     Lebih aman tapi lebih lambat, konflik terdeteksi lebih awal  │
+#   └─────────────────────────────────────────────────────────────────┘
+#
+# Dashboard: http://localhost:8081
+#
+# PowerShell: docker compose up --build -d
+
+services:
+
+  # ── 1. MASTER-SLAVE ASYNC ─────────────────────────────────────────────
+  ms-async-master:
+    build: ./node-app
+    container_name: ms-async-master
+    environment:
+      - NODE_ID=ms-async-master
+      - ROLE=master
+      - TOPOLOGY=ms-async
+      - REPL_MODE=async
+      - REPL_DELAY_MS=800    # simulasikan lag jaringan 800ms
+      - REPLICAS=ms-async-slave1:5000,ms-async-slave2:5000
+    ports: ["6001:5000"]
+    networks: [repl-net]
+
+  ms-async-slave1:
+    build: ./node-app
+    container_name: ms-async-slave1
+    environment:
+      - NODE_ID=ms-async-slave1
+      - ROLE=slave
+      - TOPOLOGY=ms-async
+      - REPL_MODE=async
+    ports: ["6002:5000"]
+    networks: [repl-net]
+
+  ms-async-slave2:
+    build: ./node-app
+    container_name: ms-async-slave2
+    environment:
+      - NODE_ID=ms-async-slave2
+      - ROLE=slave
+      - TOPOLOGY=ms-async
+      - REPL_MODE=async
+    ports: ["6003:5000"]
+    networks: [repl-net]
+
+  # ── 2. MASTER-SLAVE SYNC ──────────────────────────────────────────────
+  ms-sync-master:
+    build: ./node-app
+    container_name: ms-sync-master
+    environment:
+      - NODE_ID=ms-sync-master
+      - ROLE=master
+      - TOPOLOGY=ms-sync
+      - REPL_MODE=sync
+      - REPL_DELAY_MS=0
+      - REPLICAS=ms-sync-slave1:5000,ms-sync-slave2:5000
+    ports: ["6011:5000"]
+    networks: [repl-net]
+
+  ms-sync-slave1:
+    build: ./node-app
+    container_name: ms-sync-slave1
+    environment:
+      - NODE_ID=ms-sync-slave1
+      - ROLE=slave
+      - TOPOLOGY=ms-sync
+      - REPL_MODE=sync
+    ports: ["6012:5000"]
+    networks: [repl-net]
+
+  ms-sync-slave2:
+    build: ./node-app
+    container_name: ms-sync-slave2
+    environment:
+      - NODE_ID=ms-sync-slave2
+      - ROLE=slave
+      - TOPOLOGY=ms-sync
+      - REPL_MODE=sync
+    ports: ["6013:5000"]
+    networks: [repl-net]
+
+  # ── 3. MASTER-MASTER ASYNC ────────────────────────────────────────────
+  mm-async-m1:
+    build: ./node-app
+    container_name: mm-async-m1
+    environment:
+      - NODE_ID=mm-async-m1
+      - ROLE=master
+      - TOPOLOGY=mm-async
+      - REPL_MODE=async
+      - REPL_DELAY_MS=600
+      - REPLICAS=mm-async-m2:5000
+    ports: ["6021:5000"]
+    networks: [repl-net]
+
+  mm-async-m2:
+    build: ./node-app
+    container_name: mm-async-m2
+    environment:
+      - NODE_ID=mm-async-m2
+      - ROLE=master
+      - TOPOLOGY=mm-async
+      - REPL_MODE=async
+      - REPL_DELAY_MS=600
+      - REPLICAS=mm-async-m1:5000
+    ports: ["6022:5000"]
+    networks: [repl-net]
+
+  # ── 4. MASTER-MASTER SYNC ─────────────────────────────────────────────
+  mm-sync-m1:
+    build: ./node-app
+    container_name: mm-sync-m1
+    environment:
+      - NODE_ID=mm-sync-m1
+      - ROLE=master
+      - TOPOLOGY=mm-sync
+      - REPL_MODE=sync
+      - REPL_DELAY_MS=0
+      - REPLICAS=mm-sync-m2:5000
+    ports: ["6031:5000"]
+    networks: [repl-net]
+
+  mm-sync-m2:
+    build: ./node-app
+    container_name: mm-sync-m2
+    environment:
+      - NODE_ID=mm-sync-m2
+      - ROLE=master
+      - TOPOLOGY=mm-sync
+      - REPL_MODE=sync
+      - REPL_DELAY_MS=0
+      - REPLICAS=mm-sync-m1:5000
+    ports: ["6032:5000"]
+    networks: [repl-net]
+
+  # ── Dashboard ──────────────────────────────────────────────────────────
+  dashboard:
+    build: ./dashboard
+    container_name: repl-dashboard
+    ports: ["8081:80"]
+    depends_on:
+      - ms-async-master
+      - ms-sync-master
+      - mm-async-m1
+      - mm-sync-m1
+    networks: [repl-net]
+
+networks:
+  repl-net:
+    driver: bridge

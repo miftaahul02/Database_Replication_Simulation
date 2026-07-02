@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Database Replication — Simulasi</title>
+<style>
+:root {
+  --bg:#0d1117; --s1:#161b22; --s2:#21262d; --b:#30363d;
+  --tx:#e6edf3; --mut:#8b949e;
+  --green:#3fb950; --red:#f85149; --yellow:#d29922;
+  --blue:#58a6ff; --purple:#bc8cff; --orange:#ffa657; --cyan:#56d364;
+  --gd:#0d4429; --rd:#3d1216; --yd:#3d2b00; --bd:#0c2d6b;
+  --r:8px;
+}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);color:var(--tx);font-family:'Segoe UI',system-ui,sans-serif;font-size:14px;}
+
+/* HEADER */
+header{background:linear-gradient(90deg,#161b22,#0d1117);border-bottom:1px solid var(--b);
+  padding:14px 24px;display:flex;align-items:center;justify-content:space-between;}
+header h1{font-size:1.15rem;font-weight:700;}
+header h1 em{color:var(--blue);font-style:normal;}
+.pulse{width:8px;height:8px;border-radius:50%;background:var(--green);
+  box-shadow:0 0 0 0 rgba(63,185,80,.6);animation:pulse 1.5s infinite;}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(63,185,80,.6)}70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+
+/* LAYOUT */
+main{padding:20px 24px;display:flex;flex-direction:column;gap:20px;}
+.grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;}
+.grid-2{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;}
+
+/* CLUSTER CARD */
+.cluster{background:var(--s1);border:1px solid var(--b);border-radius:var(--r);overflow:hidden;}
+.cluster-header{padding:10px 14px;display:flex;align-items:center;justify-content:space-between;
+  border-bottom:1px solid var(--b);}
+.cluster-title{font-weight:700;font-size:.9rem;display:flex;align-items:center;gap:8px;}
+.badge{padding:2px 8px;border-radius:999px;font-size:.68rem;font-weight:700;letter-spacing:.5px;}
+.badge-async{background:var(--gd);color:var(--green);border:1px solid var(--green);}
+.badge-sync {background:var(--bd);color:var(--blue);border:1px solid var(--blue);}
+.badge-ms   {background:#2d1f00;color:var(--orange);border:1px solid var(--orange);}
+.badge-mm   {background:#1e1040;color:var(--purple);border:1px solid var(--purple);}
+
+.cluster-body{padding:12px;}
+
+/* NODE MINI CARD */
+.node-list{display:flex;flex-direction:column;gap:8px;}
+.node-item{background:var(--s2);border:1px solid var(--b);border-radius:6px;padding:10px 12px;}
+.node-item.master-node{border-color:#d2992244;}
+.node-item.slave-node {border-color:#30363d;}
+.node-item.down-node  {opacity:.5;border-color:var(--red);}
+
+.node-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;}
+.node-name{font-size:.8rem;font-weight:600;display:flex;align-items:center;gap:6px;}
+.dot{width:7px;height:7px;border-radius:50%;}
+.dot-up  {background:var(--green);}
+.dot-down{background:var(--red);}
+.role-tag{font-size:.65rem;padding:1px 6px;border-radius:3px;font-weight:700;}
+.rt-master{background:#3d2b00;color:var(--yellow);}
+.rt-slave {background:#0d1f0d;color:var(--green);}
+
+.lag-pill{font-size:.65rem;padding:1px 7px;border-radius:999px;font-weight:600;}
+.lag-ok  {background:var(--gd);color:var(--green);}
+.lag-slow{background:var(--yd);color:var(--yellow);}
+.lag-null{background:var(--s2);color:var(--mut);}
+
+.kv-mini{font-family:monospace;font-size:.72rem;}
+.kv-row{display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid var(--b);}
+.kv-row:last-child{border:none;}
+.kv-key{color:var(--mut);}
+.kv-val{color:var(--cyan);max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.kv-ver{color:var(--purple);font-size:.65rem;}
+.kv-diverg{color:var(--yellow)!important;}
+.no-data{color:var(--mut);font-size:.72rem;text-align:center;padding:4px 0;}
+
+/* WRITE PANEL */
+.panel{background:var(--s1);border:1px solid var(--b);border-radius:var(--r);padding:16px;}
+.panel h2{font-size:.88rem;font-weight:700;margin-bottom:12px;display:flex;align-items:center;gap:8px;}
+.row{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap;}
+input,select{background:var(--s2);border:1px solid var(--b);color:var(--tx);
+  border-radius:5px;padding:6px 10px;font-size:.82rem;outline:none;flex:1;min-width:70px;}
+input:focus,select:focus{border-color:var(--blue);}
+.btn{padding:6px 14px;border-radius:5px;border:none;cursor:pointer;font-size:.8rem;font-weight:600;white-space:nowrap;}
+.btn:hover{filter:brightness(1.15);}
+.btn-blue  {background:var(--blue);  color:#000;}
+.btn-green {background:var(--green); color:#000;}
+.btn-red   {background:var(--red);   color:#fff;}
+.btn-orange{background:var(--orange);color:#000;}
+.btn-sm{padding:4px 10px;font-size:.75rem;}
+
+/* BANNER */
+.banner{border-radius:var(--r);padding:10px 16px;font-size:.82rem;font-weight:600;
+  display:flex;align-items:center;gap:10px;border:1px solid transparent;}
+.banner-ok  {background:var(--gd);color:var(--green);border-color:var(--green);}
+.banner-warn{background:var(--yd);color:var(--yellow);border-color:var(--yellow);}
+.banner-info{background:var(--bd);color:var(--blue);border-color:var(--blue);}
+
+/* LOG */
+.log-box{background:var(--s2);border:1px solid var(--b);border-radius:5px;
+  height:200px;overflow-y:auto;padding:8px;font-family:monospace;font-size:.72rem;
+  display:flex;flex-direction:column-reverse;}
+.ll{padding:2px 0;border-bottom:1px solid #1e2530;}
+.ll:last-child{border:none;}
+.ll .t{color:var(--mut);margin-right:6px;}
+.log-ok   .m{color:var(--green);}
+.log-err  .m{color:var(--red);}
+.log-warn .m{color:var(--yellow);}
+.log-info .m{color:var(--blue);}
+.log-sync .m{color:var(--purple);}
+
+/* CONFLICT */
+.conflict-item{background:var(--rd);border:1px solid var(--red);border-radius:5px;
+  padding:8px 10px;margin-bottom:6px;font-size:.75rem;}
+.conflict-item .ck{color:var(--red);font-weight:700;}
+.conflict-item .cd{color:var(--mut);margin-top:3px;}
+
+/* COMPARE TABLE */
+.cmp-table{width:100%;border-collapse:collapse;font-size:.78rem;}
+.cmp-table th{color:var(--mut);text-align:left;padding:5px 8px;border-bottom:1px solid var(--b);
+  font-weight:600;font-size:.7rem;text-transform:uppercase;}
+.cmp-table td{padding:5px 8px;border-bottom:1px solid var(--b);font-family:monospace;}
+.cmp-table tr:last-child td{border:none;}
+.cmp-ok  {color:var(--green);}
+.cmp-diff{color:var(--yellow);background:var(--yd);}
+.cmp-miss{color:var(--mut);font-style:italic;}
+
+/* DIAGRAM */
+.diagram{display:flex;align-items:center;justify-content:center;gap:8px;
+  padding:10px 0 6px;flex-wrap:wrap;}
+.d-node{background:var(--s2);border:1px solid var(--b);border-radius:5px;
+  padding:6px 12px;font-size:.72rem;text-align:center;min-width:80px;}
+.d-node.d-master{border-color:var(--yellow);}
+.d-node.d-slave {border-color:var(--green);}
+.d-arrow{color:var(--mut);font-size:.9rem;}
+.d-arrow.sync-arrow {color:var(--blue);}
+.d-arrow.async-arrow{color:var(--green);}
+
+.sec{font-size:.68rem;font-weight:700;text-transform:uppercase;letter-spacing:.6px;
+  color:var(--mut);margin-bottom:6px;}
+.divider{height:1px;background:var(--b);margin:10px 0;}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>🗄️ Simulasi <em>Database Replication</em></h1>
+    <div style="font-size:.72rem;color:var(--mut);margin-top:2px;">
+      Master-Slave · Master-Master · Sinkron vs Asinkron
+    </div>
+  </div>
+  <div style="display:flex;align-items:center;gap:10px;">
+    <div class="pulse"></div>
+    <span style="font-size:.75rem;color:var(--mut);">auto refresh 2s</span>
+  </div>
+</header>
+
+<main>
+
+  <!-- Banner status -->
+  <div id="mainBanner" class="banner banner-info">🔄 Memuat data dari semua node...</div>
+
+  <!-- 4 Cluster Cards -->
+  <div>
+    <div class="sec">Status Semua Topologi (Auto-Refresh)</div>
+    <div class="grid-4" id="clustersGrid">
+      <!-- dirender JS -->
+    </div>
+  </div>
+
+  <!-- Compare table -->
+  <div class="panel">
+    <h2>🔍 Perbandingan Data Lintas Cluster (Deteksi Divergensi)</h2>
+    <div id="compareTable">
+      <div style="color:var(--mut);font-size:.8rem;">Memuat...</div>
+    </div>
+  </div>
+
+  <!-- Write + Log -->
+  <div class="grid-2">
+
+    <!-- Write Panel -->
+    <div class="panel">
+      <h2>✏️ Tulis Data ke Cluster</h2>
+
+      <div class="sec">Target</div>
+      <div class="row">
+        <select id="writeTarget">
+          <optgroup label="Master-Slave ASYNC">
+            <option value="ms-async-master">ms-async · Master (write OK → replikasi background)</option>
+          </optgroup>
+          <optgroup label="Master-Slave SYNC">
+            <option value="ms-sync-master">ms-sync · Master (write menunggu semua slave ACK)</option>
+          </optgroup>
+          <optgroup label="Master-Master ASYNC">
+            <option value="mm-async-m1">mm-async · Master1 (write OK → replikasi background)</option>
+            <option value="mm-async-m2">mm-async · Master2 (tulis berbeda untuk uji konflik)</option>
+          </optgroup>
+          <optgroup label="Master-Master SYNC">
+            <option value="mm-sync-m1">mm-sync · Master1 (write menunggu master2 ACK)</option>
+            <option value="mm-sync-m2">mm-sync · Master2</option>
+          </optgroup>
+          <optgroup label="Slave (read-only — harusnya DITOLAK)">
+            <option value="ms-async-slave1">ms-async-slave1 (slave read-only)</option>
+            <option value="ms-sync-slave1">ms-sync-slave1 (slave read-only)</option>
+          </optgroup>
+        </select>
+      </div>
+      <div class="row">
+        <input id="wKey"   placeholder="key"   value="user"/>
+        <input id="wValue" placeholder="value" value="Alice"/>
+        <button class="btn btn-blue" onclick="doWrite()">PUT</button>
+      </div>
+
+      <div class="divider"></div>
+      <div class="sec">Skenario Demo Cepat</div>
+      <div class="row" style="flex-wrap:wrap;gap:6px;">
+        <button class="btn btn-green btn-sm" onclick="scenarioAsyncLag()">⏱ Tunjukkan Async Lag</button>
+        <button class="btn btn-orange btn-sm" onclick="scenarioConflict()">⚡ Buat Konflik MM</button>
+        <button class="btn btn-blue btn-sm" onclick="scenarioSyncWrite()">🔒 Write ke Slave (read-only)</button>
+      </div>
+      <div id="scenarioInfo" style="font-size:.75rem;color:var(--yellow);margin-top:8px;min-height:20px;"></div>
+    </div>
+
+    <!-- Activity Log -->
+    <div class="panel">
+      <h2 style="justify-content:space-between;">
+        <span>📋 Activity Log</span>
+        <button class="btn btn-sm" style="background:var(--s2);color:var(--mut);" onclick="clearLog()">Hapus</button>
+      </h2>
+      <div class="log-box" id="logBox">
+        <div class="ll log-info"><span class="t">--:--:--</span><span class="m">Dashboard dimuat.</span></div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Conflict Log -->
+  <div class="panel" id="conflictPanel" style="display:none;">
+    <h2>⚡ Konflik Master-Master (last 10)</h2>
+    <div id="conflictList"></div>
+  </div>
+
+  <!-- Legend / Penjelasan -->
+  <div class="grid-2">
+    <div class="panel">
+      <h2>📖 Master-Slave</h2>
+      <div class="sec">ASYNC</div>
+      <div class="diagram">
+        <div class="d-node d-master">Master<br/><span style="font-size:.6rem;color:var(--yellow);">tulis di sini</span></div>
+        <div class="d-arrow async-arrow">──async──▶</div>
+        <div class="d-node d-slave">Slave1<br/><span style="font-size:.6rem;color:var(--mut);">baca saja</span></div>
+        <div class="d-arrow async-arrow">──async──▶</div>
+        <div class="d-node d-slave">Slave2</div>
+      </div>
+      <p style="font-size:.75rem;color:var(--mut);margin:6px 0;">
+        ✅ <b style="color:var(--green)">Cepat</b> — master langsung balas client, slave menyusul.<br/>
+        ⚠️ <b style="color:var(--yellow)">Lag</b> — slave mungkin belum punya data terbaru.<br/>
+        ✅ <b style="color:var(--green)">Slave down tidak memblokir</b> write ke master.
+      </p>
+      <div class="divider"></div>
+      <div class="sec">SYNC</div>
+      <div class="diagram">
+        <div class="d-node d-master">Master</div>
+        <div class="d-arrow sync-arrow">◀─sync─▶</div>
+        <div class="d-node d-slave">Slave1</div>
+        <div class="d-arrow sync-arrow">◀─sync─▶</div>
+        <div class="d-node d-slave">Slave2</div>
+      </div>
+      <p style="font-size:.75rem;color:var(--mut);margin:6px 0;">
+        ✅ <b style="color:var(--green)">Konsisten</b> — data pasti ada di semua node setelah write OK.<br/>
+        ❌ <b style="color:var(--red)">Lambat</b> — harus tunggu ACK semua slave.<br/>
+        ❌ <b style="color:var(--red)">Slave down → write gagal</b> (503).
+      </p>
+    </div>
+    <div class="panel">
+      <h2>📖 Master-Master</h2>
+      <div class="sec">ASYNC</div>
+      <div class="diagram">
+        <div class="d-node d-master">Master1<br/><span style="font-size:.6rem;color:var(--yellow);">tulis di sini</span></div>
+        <div class="d-arrow async-arrow">⟺ async</div>
+        <div class="d-node d-master">Master2<br/><span style="font-size:.6rem;color:var(--yellow);">juga bisa tulis</span></div>
+      </div>
+      <p style="font-size:.75rem;color:var(--mut);margin:6px 0;">
+        ✅ <b style="color:var(--green)">Keduanya bisa write</b> — high availability.<br/>
+        ⚡ <b style="color:var(--yellow)">Risiko konflik</b> — jika key yang sama ditulis di keduanya sebelum replikasi selesai.<br/>
+        🔧 <b style="color:var(--blue)">Resolusi</b>: last-write-wins by timestamp.
+      </p>
+      <div class="divider"></div>
+      <div class="sec">SYNC</div>
+      <div class="diagram">
+        <div class="d-node d-master">Master1</div>
+        <div class="d-arrow sync-arrow">⟺ sync</div>
+        <div class="d-node d-master">Master2</div>
+      </div>
+      <p style="font-size:.75rem;color:var(--mut);margin:6px 0;">
+        ✅ <b style="color:var(--green)">Lebih konsisten</b> — master1 tunggu ACK dari master2.<br/>
+        ❌ <b style="color:var(--red)">Lebih lambat</b> — setiap write round-trip ke master lain.<br/>
+        ⚡ <b style="color:var(--yellow)">Konflik terdeteksi lebih awal</b> karena replikasi segera.
+      </p>
+    </div>
+  </div>
+
+</main>
+
+<script>
+// ── Config ─────────────────────────────────────────────────────────────────
+const CLUSTERS = [
+  {
+    id: 'ms-async', label: 'Master-Slave ASYNC', badgeMode: 'async', badgeTop: 'ms',
+    nodes: [
+      { id: 'ms-async-master', short: 'Master', role: 'master' },
+      { id: 'ms-async-slave1', short: 'Slave1', role: 'slave'  },
+      { id: 'ms-async-slave2', short: 'Slave2', role: 'slave'  },
+    ],
+    desc: 'Write langsung balas, replikasi di background (ada lag)',
+  },
+  {
+    id: 'ms-sync', label: 'Master-Slave SYNC', badgeMode: 'sync', badgeTop: 'ms',
+    nodes: [
+      { id: 'ms-sync-master', short: 'Master', role: 'master' },
+      { id: 'ms-sync-slave1', short: 'Slave1', role: 'slave'  },
+      { id: 'ms-sync-slave2', short: 'Slave2', role: 'slave'  },
+    ],
+    desc: 'Write baru OK setelah semua slave ACK',
+  },
+  {
+    id: 'mm-async', label: 'Master-Master ASYNC', badgeMode: 'async', badgeTop: 'mm',
+    nodes: [
+      { id: 'mm-async-m1', short: 'Master1', role: 'master' },
+      { id: 'mm-async-m2', short: 'Master2', role: 'master' },
+    ],
+    desc: 'Kedua bisa tulis, replikasi background, bisa konflik',
+  },
+  {
+    id: 'mm-sync', label: 'Master-Master SYNC', badgeMode: 'sync', badgeTop: 'mm',
+    nodes: [
+      { id: 'mm-sync-m1', short: 'Master1', role: 'master' },
+      { id: 'mm-sync-m2', short: 'Master2', role: 'master' },
+    ],
+    desc: 'Kedua bisa tulis, sinkronisasi segera, lebih aman',
+  },
+];
+
+let allHealth = {};
+let allData   = {};
+
+// ── Logging ─────────────────────────────────────────────────────────────────
+function ts() { return new Date().toTimeString().slice(0,8); }
+function log(msg, type='info') {
+  const b = document.getElementById('logBox');
+  const d = document.createElement('div');
+  d.className = `ll log-${type}`;
+  d.innerHTML = `<span class="t">${ts()}</span><span class="m">${msg}</span>`;
+  b.prepend(d);
+  while (b.children.length > 100) b.removeChild(b.lastChild);
+}
+function clearLog() { document.getElementById('logBox').innerHTML = ''; }
+
+// ── API ──────────────────────────────────────────────────────────────────────
+async function api(method, path, body) {
+  const opts = { method, headers: {'Content-Type':'application/json'} };
+  if (body) opts.body = JSON.stringify(body);
+  const r = await fetch(path, opts);
+  return { status: r.status, data: await r.json() };
+}
+
+// ── Render cluster cards ─────────────────────────────────────────────────────
+function lagPill(lagMs) {
+  if (lagMs == null) return `<span class="lag-pill lag-null">master</span>`;
+  if (lagMs < 500)   return `<span class="lag-pill lag-ok">${lagMs}ms lag</span>`;
+  return `<span class="lag-pill lag-slow">${lagMs}ms lag ⚠</span>`;
+}
+
+function renderCluster(c) {
+  const nodeCards = c.nodes.map(n => {
+    const h     = allHealth[n.id] || {};
+    const d     = allData[n.id]?.data || {};
+    const alive = h.reachable !== false;
+    const lagMs = h.metrics?.avg_repl_lag_ms ?? null;
+
+    const entries = Object.entries(d);
+    const kvHtml = entries.length === 0
+      ? `<div class="no-data">kosong</div>`
+      : entries.slice(0,4).map(([k,v]) => `
+          <div class="kv-row">
+            <span class="kv-key">${k}</span>
+            <span class="kv-val">${v.value ?? v}</span>
+            <span class="kv-ver">v${v.version ?? '?'}</span>
+          </div>`).join('') + (entries.length > 4 ? `<div class="no-data">+${entries.length-4} lagi</div>` : '');
+
+    return `
+      <div class="node-item ${n.role === 'master' ? 'master-node' : 'slave-node'}${!alive ? ' down-node' : ''}">
+        <div class="node-top">
+          <span class="node-name">
+            <span class="dot ${alive ? 'dot-up' : 'dot-down'}"></span>
+            ${n.short}
+          </span>
+          <div style="display:flex;gap:4px;align-items:center;">
+            ${lagPill(n.role === 'master' ? null : lagMs)}
+            <span class="role-tag ${n.role === 'master' ? 'rt-master' : 'rt-slave'}">${n.role.toUpperCase()}</span>
+          </div>
+        </div>
+        <div class="kv-mini">${kvHtml}</div>
+      </div>`;
+  }).join('');
+
+  return `
+    <div class="cluster">
+      <div class="cluster-header">
+        <span class="cluster-title">
+          <span class="badge badge-${c.badgeTop}">${c.badgeTop === 'ms' ? 'M→S' : 'M⟺M'}</span>
+          ${c.label}
+        </span>
+        <span class="badge badge-${c.badgeMode}">${c.badgeMode.toUpperCase()}</span>
+      </div>
+      <div class="cluster-body">
+        <div style="font-size:.7rem;color:var(--mut);margin-bottom:8px;">${c.desc}</div>
+        <div class="node-list">${nodeCards}</div>
+      </div>
+    </div>`;
+}
+
+function renderAllClusters() {
+  document.getElementById('clustersGrid').innerHTML = CLUSTERS.map(renderCluster).join('');
+}
+
+// ── Compare table ─────────────────────────────────────────────────────────────
+function renderCompareTable() {
+  // Kumpulkan semua key dari semua node
+  const allKeys = new Set();
+  Object.values(allData).forEach(n => Object.keys(n.data || {}).forEach(k => allKeys.add(k)));
+
+  if (allKeys.size === 0) {
+    document.getElementById('compareTable').innerHTML =
+      `<div style="color:var(--mut);font-size:.78rem;">Belum ada data — tulis sesuatu dulu.</div>`;
+    return;
+  }
+
+  // Kolom: satu per node (hanya master untuk simplicity)
+  const masters = ['ms-async-master','ms-sync-master','mm-async-m1','mm-async-m2','mm-sync-m1','mm-sync-m2'];
+
+  let html = `<table class="cmp-table"><thead><tr>
+    <th>Key</th>
+    ${masters.map(m => `<th>${m.replace(/-master|-m1|-m2/g, m => m)}</th>`).join('')}
+  </tr></thead><tbody>`;
+
+  let hasDiverg = false;
+  for (const key of [...allKeys].sort()) {
+    const vals = masters.map(m => allData[m]?.data?.[key]);
+    const uniq = new Set(vals.filter(Boolean).map(v => v?.value));
+    const isDiverg = uniq.size > 1;
+    if (isDiverg) hasDiverg = true;
+
+    html += `<tr>${`<td><b>${key}</b></td>` + masters.map(m => {
+      const v = allData[m]?.data?.[key];
+      if (!v) return `<td class="cmp-miss">—</td>`;
+      return `<td class="${isDiverg ? 'cmp-diff' : 'cmp-ok'}">${v.value} <span style="color:var(--mut);">v${v.version}</span></td>`;
+    }).join('')}</tr>`;
+  }
+
+  html += `</tbody></table>`;
+  document.getElementById('compareTable').innerHTML = html;
+
+  // Update banner
+  const banner = document.getElementById('mainBanner');
+  if (hasDiverg) {
+    banner.className = 'banner banner-warn';
+    banner.innerHTML = '⚠️ Terdeteksi <b>divergensi data</b> antar node/cluster — ini normal untuk ASYNC saat replikasi belum selesai, atau saat terjadi konflik Master-Master.';
+  } else if ([...allKeys].length === 0) {
+    banner.className = 'banner banner-info';
+    banner.innerHTML = '🔄 Belum ada data. Coba tulis sesuatu via form di bawah.';
+  } else {
+    banner.className = 'banner banner-ok';
+    banner.innerHTML = '✅ Semua node <b>konsisten</b> — data identik di semua master yang aktif.';
+  }
+}
+
+// ── Fetch data ────────────────────────────────────────────────────────────────
+async function fetchConflicts() {
+  const mmNodes = ['mm-async-m1','mm-async-m2','mm-sync-m1','mm-sync-m2'];
+  const allConflicts = [];
+  for (const n of mmNodes) {
+    try {
+      const { data } = await api('GET', `/api/${n}/conflicts`);
+      (data.conflicts || []).forEach(c => allConflicts.push({ ...c, detected_on: n }));
+    } catch {}
+  }
+  allConflicts.sort((a,b) => b.detected_at - a.detected_at);
+
+  const panel = document.getElementById('conflictPanel');
+  const list  = document.getElementById('conflictList');
+  if (allConflicts.length === 0) { panel.style.display = 'none'; return; }
+
+  panel.style.display = 'block';
+  list.innerHTML = allConflicts.slice(0,10).map(c => `
+    <div class="conflict-item">
+      <span class="ck">⚡ KONFLIK — key: "${c.key}" (v${c.version})</span>
+      <div class="cd">
+        Lokal: <b>"${c.local?.value}"</b> (dari ${c.local?.source}) vs
+        Masuk: <b>"${c.incoming?.value}"</b> (dari ${c.incoming?.source})<br/>
+        Resolusi → <b style="color:var(--orange)">"${c.resolved_to}"</b> (last-write-wins by timestamp)
+        · Terdeteksi di: ${c.detected_on}
+      </div>
+    </div>`).join('');
+}
+
+async function refresh() {
+  try {
+    const [h, d] = await Promise.all([
+      fetch('/api/all-health').then(r=>r.json()),
+      fetch('/api/all-data').then(r=>r.json()),
+    ]);
+    allHealth = h;
+    allData   = d;
+    renderAllClusters();
+    renderCompareTable();
+    fetchConflicts();
+  } catch(e) {
+    console.error('Refresh error:', e);
+  }
+}
+
+// ── Write ─────────────────────────────────────────────────────────────────────
+async function doWrite() {
+  const target = document.getElementById('writeTarget').value;
+  const key    = document.getElementById('wKey').value.trim();
+  const value  = document.getElementById('wValue').value.trim();
+  if (!key || !value) { log('Key/value kosong', 'warn'); return; }
+
+  try {
+    const { status, data } = await api('PUT', `/api/${target}/db/${key}`, { value });
+    if (data.ok) {
+      const mode = data.mode || '';
+      log(`PUT "${key}"="${value}" → ${target} ✓ [${mode}] ${data.acked_by ? 'acked: '+data.acked_by.join(',') : ''}`, mode === 'SYNC' ? 'sync' : 'ok');
+      if (data.note) log(`  ↳ ${data.note}`, 'info');
+    } else {
+      log(`PUT "${key}" → ${target} DITOLAK: ${data.error} — ${data.message || ''}`, 'err');
+    }
+  } catch(e) { log(`Error: ${e.message}`, 'err'); }
+}
+
+// ── Demo scenarios ─────────────────────────────────────────────────────────────
+async function scenarioAsyncLag() {
+  const info = document.getElementById('scenarioInfo');
+  info.textContent = '⏱ Menulis ke ms-async-master... pantau slave1/slave2 di cluster card (ada lag ~800ms).';
+  document.getElementById('writeTarget').value = 'ms-async-master';
+  document.getElementById('wKey').value   = 'lag-demo';
+  document.getElementById('wValue').value = 'check-slave-lag-' + Date.now();
+  await doWrite();
+  info.textContent = '✓ Write selesai. Lihat slave card — data mungkin belum muncul (replikasi ~800ms). Refresh akan menunjukkan lag.';
+}
+
+async function scenarioConflict() {
+  const info = document.getElementById('scenarioInfo');
+  info.textContent = '⚡ Menulis key yang sama ke mm-async-m1 DAN mm-async-m2 hampir bersamaan...';
+  const key = 'conflict-key';
+  const [r1, r2] = await Promise.all([
+    api('PUT', `/api/mm-async-m1/db/${key}`, { value: 'dari-master1-' + Date.now() }),
+    api('PUT', `/api/mm-async-m2/db/${key}`, { value: 'dari-master2-' + Date.now() }),
+  ]);
+  log(`Simulasi konflik: tulis "${key}" ke m1 dan m2 bersamaan`, 'warn');
+  log(`  m1: ${r1.data.ok ? 'OK' : 'GAGAL'}`, r1.data.ok ? 'ok' : 'err');
+  log(`  m2: ${r2.data.ok ? 'OK' : 'GAGAL'}`, r2.data.ok ? 'ok' : 'err');
+  info.textContent = '✓ Konflik dibuat. Tunggu ~1 detik lalu lihat panel "Konflik Master-Master" di bawah.';
+}
+
+async function scenarioSyncWrite() {
+  const info = document.getElementById('scenarioInfo');
+  info.textContent = '🔒 Mencoba write ke slave (read-only) — harusnya DITOLAK dengan error READ_ONLY...';
+  document.getElementById('writeTarget').value = 'ms-async-slave1';
+  document.getElementById('wKey').value   = 'test';
+  document.getElementById('wValue').value = 'harusnya-gagal';
+  await doWrite();
+  info.textContent = '✓ Lihat log di sebelah kanan — slave harus menolak write dengan "READ_ONLY" (405).';
+}
+
+setInterval(refresh, 2000);
+refresh();
+</script>
+</body>
+</html>
